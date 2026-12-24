@@ -1,0 +1,19 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Machellix colours: cream, navy and orange */
+:root { color-scheme: light; --ground: 253 247 236; --raised: 246 236 217; --line: 224 211 187; --ink: 20 40 75; --muted: 84 97 122; --accent: 173 66 0; }
+:root[data-theme='dark'] { color-scheme: dark; --ground: 13 27 51; --raised: 25 43 75; --line: 47 68 106; --ink: 251 243 227; --muted: 172 184 207; --accent: 255 158 84; }
+
+body { @apply bg-ground text-ink font-sans antialiased; }
+button:focus-visible, select:focus-visible { @apply outline outline-2 outline-offset-2 outline-accent; }
+
+@layer components {
+  /* Wide, heavy numerals like the ones on a shirt */
+  .wide { font-stretch: 125%; @apply font-extrabold tabular-nums; }
+  .title { @apply text-lg font-bold; }
+  .field { @apply w-full bg-ground border border-muted/50 rounded-md px-3 py-2.5 text-base sm:text-sm text-ink; }
+  .num { @apply tabular-nums text-right; }
+  th { @apply font-medium text-muted align-bottom; }
+}

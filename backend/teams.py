@@ -1,0 +1,71 @@
+"""Display name and two shirt colours for each team, keyed by the name used in the results data."""
+
+TEAMS = {
+    # Premier League
+    "Arsenal": ("Arsenal", "#DB0007", "#FFFFFF"), "Aston Villa": ("Aston Villa", "#670E36", "#95BFE5"),
+    "Bournemouth": ("Bournemouth", "#C8102E", "#1A1A1A"), "Brentford": ("Brentford", "#D20000", "#FFFFFF"),
+    "Brighton": ("Brighton", "#0057B8", "#FFFFFF"), "Chelsea": ("Chelsea", "#034694", "#FFFFFF"),
+    "Coventry": ("Coventry", "#5CB8E6", "#FFFFFF"), "Crystal Palace": ("Crystal Palace", "#1B458F", "#C4122E"),
+    "Everton": ("Everton", "#003399", "#FFFFFF"), "Fulham": ("Fulham", "#FFFFFF", "#1A1A1A"),
+    "Hull": ("Hull", "#F18A01", "#1A1A1A"), "Ipswich": ("Ipswich", "#2A44A0", "#FFFFFF"),
+    "Leeds": ("Leeds", "#FFFFFF", "#1D428A"), "Liverpool": ("Liverpool", "#C8102E", "#F6EB61"),
+    "Man City": ("Manchester City", "#6CABDD", "#FFFFFF"), "Man United": ("Manchester United", "#DA291C", "#1A1A1A"),
+    "Newcastle": ("Newcastle", "#241F20", "#FFFFFF"), "Nott'm Forest": ("Nottingham Forest", "#DD0000", "#FFFFFF"),
+    "Sunderland": ("Sunderland", "#EB172B", "#FFFFFF"), "Tottenham": ("Tottenham", "#FFFFFF", "#132257"),
+    "Burnley": ("Burnley", "#6C1D45", "#99D6EA"), "West Ham": ("West Ham", "#7A263A", "#1BB1E7"),
+    "Wolves": ("Wolves", "#FDB913", "#231F20"), "Leicester": ("Leicester", "#003090", "#FFFFFF"),
+    "Southampton": ("Southampton", "#D71920", "#FFFFFF"),
+    # La Liga
+    "Alaves": ("Alavés", "#0761AF", "#FFFFFF"), "Ath Bilbao": ("Athletic Club", "#EE2523", "#FFFFFF"),
+    "Ath Madrid": ("Atlético Madrid", "#CB3524", "#FFFFFF"), "Barcelona": ("Barcelona", "#A50044", "#004D98"),
+    "Betis": ("Real Betis", "#00954C", "#FFFFFF"), "Celta": ("Celta Vigo", "#8AC3EE", "#FFFFFF"),
+    "Elche": ("Elche", "#FFFFFF", "#05642C"), "Espanol": ("Espanyol", "#007FC8", "#FFFFFF"),
+    "Getafe": ("Getafe", "#005999", "#FFFFFF"), "La Coruna": ("Deportivo", "#0072CE", "#FFFFFF"),
+    "Levante": ("Levante", "#B4053F", "#005CA5"), "Malaga": ("Málaga", "#5EB6E4", "#FFFFFF"),
+    "Osasuna": ("Osasuna", "#D91A21", "#0A346F"), "Real Madrid": ("Real Madrid", "#FFFFFF", "#3B2E7E"),
+    "Santander": ("Racing Santander", "#FFFFFF", "#00704A"), "Sevilla": ("Sevilla", "#FFFFFF", "#D8061C"),
+    "Sociedad": ("Real Sociedad", "#0067B1", "#FFFFFF"), "Valencia": ("Valencia", "#FFFFFF", "#EE7D00"),
+    "Vallecano": ("Rayo Vallecano", "#FFFFFF", "#E53027"), "Villarreal": ("Villarreal", "#FFE667", "#005187"),
+    "Girona": ("Girona", "#CD2534", "#FFFFFF"), "Mallorca": ("Mallorca", "#E20613", "#1A1A1A"),
+    "Oviedo": ("Real Oviedo", "#1B4C9B", "#FFFFFF"),
+    # Serie A
+    "Atalanta": ("Atalanta", "#1E71B8", "#1A1A1A"), "Bologna": ("Bologna", "#A21C26", "#1A2F48"),
+    "Cagliari": ("Cagliari", "#A5192E", "#002350"), "Como": ("Como", "#15508F", "#FFFFFF"),
+    "Fiorentina": ("Fiorentina", "#50307F", "#FFFFFF"), "Frosinone": ("Frosinone", "#FFD400", "#004292"),
+    "Genoa": ("Genoa", "#A6192E", "#041E42"), "Inter": ("Inter", "#0068A8", "#1A1A1A"),
+    "Juventus": ("Juventus", "#FFFFFF", "#1A1A1A"), "Lazio": ("Lazio", "#87D8F7", "#FFFFFF"),
+    "Lecce": ("Lecce", "#FFE300", "#DB161B"), "Milan": ("Milan", "#C8102E", "#1A1A1A"),
+    "Monza": ("Monza", "#E4032E", "#FFFFFF"), "Napoli": ("Napoli", "#12A0D7", "#FFFFFF"),
+    "Parma": ("Parma", "#FFFFFF", "#1A1A1A"), "Roma": ("Roma", "#8E1F2F", "#F0BC42"),
+    "Sassuolo": ("Sassuolo", "#00A752", "#1A1A1A"), "Torino": ("Torino", "#8A1E03", "#FFFFFF"),
+    "Udinese": ("Udinese", "#FFFFFF", "#1A1A1A"), "Venezia": ("Venezia", "#1A1A1A", "#F26A21"),
+    "Cremonese": ("Cremonese", "#D2232A", "#8C8C8C"), "Pisa": ("Pisa", "#0F1B4C", "#1A1A1A"),
+    "Verona": ("Verona", "#002F6C", "#FFCD00"),
+    # Bundesliga
+    "Augsburg": ("Augsburg", "#FFFFFF", "#BA3733"), "Bayern Munich": ("Bayern Munich", "#DC052D", "#FFFFFF"),
+    "Dortmund": ("Dortmund", "#FDE100", "#1A1A1A"), "Ein Frankfurt": ("Frankfurt", "#1A1A1A", "#E1000F"),
+    "Elversberg": ("Elversberg", "#FFFFFF", "#1A1A1A"), "FC Koln": ("Köln", "#FFFFFF", "#ED1C24"),
+    "Freiburg": ("Freiburg", "#C8102E", "#1A1A1A"), "Hamburg": ("Hamburg", "#FFFFFF", "#005CA9"),
+    "Hoffenheim": ("Hoffenheim", "#1961B5", "#FFFFFF"), "Leverkusen": ("Leverkusen", "#E32221", "#1A1A1A"),
+    "M'gladbach": ("Gladbach", "#FFFFFF", "#1A1A1A"), "Mainz": ("Mainz", "#C3141E", "#FFFFFF"),
+    "Paderborn": ("Paderborn", "#005CA8", "#1A1A1A"), "RB Leipzig": ("RB Leipzig", "#FFFFFF", "#DD0741"),
+    "Schalke 04": ("Schalke", "#004D9D", "#FFFFFF"), "Stuttgart": ("Stuttgart", "#FFFFFF", "#E32219"),
+    "Union Berlin": ("Union Berlin", "#EB1923", "#FFFFFF"), "Werder Bremen": ("Werder Bremen", "#1D9053", "#FFFFFF"),
+    "Heidenheim": ("Heidenheim", "#E2001A", "#003B79"), "St Pauli": ("St Pauli", "#624839", "#FFFFFF"),
+    "Wolfsburg": ("Wolfsburg", "#65B32E", "#FFFFFF"),
+    # Ligue 1
+    "Angers": ("Angers", "#1A1A1A", "#FFFFFF"), "Auxerre": ("Auxerre", "#FFFFFF", "#00529F"),
+    "Brest": ("Brest", "#ED1C24", "#FFFFFF"), "Le Havre": ("Le Havre", "#6EB4E0", "#0B2343"),
+    "Le Mans": ("Le Mans", "#D4001A", "#FFD100"), "Lens": ("Lens", "#EC1C24", "#FFF200"),
+    "Lille": ("Lille", "#E01E13", "#24216A"), "Lorient": ("Lorient", "#F58113", "#1A1A1A"),
+    "Lyon": ("Lyon", "#FFFFFF", "#1B3F94"), "Marseille": ("Marseille", "#FFFFFF", "#2FAEE0"),
+    "Monaco": ("Monaco", "#E7192F", "#FFFFFF"), "Nice": ("Nice", "#CC0000", "#1A1A1A"),
+    "Paris FC": ("Paris FC", "#0C2340", "#75B2DD"), "Paris SG": ("PSG", "#004170", "#DA291C"),
+    "Rennes": ("Rennes", "#E13327", "#1A1A1A"), "Strasbourg": ("Strasbourg", "#009FE3", "#FFFFFF"),
+    "Toulouse": ("Toulouse", "#5F259F", "#FFFFFF"), "Troyes": ("Troyes", "#0070B8", "#FFFFFF"),
+    "Metz": ("Metz", "#6E0F12", "#FFFFFF"), "Nantes": ("Nantes", "#FCD405", "#00843D"),
+}
+
+
+def show(team: str) -> str:
+    return TEAMS[team][0] if team in TEAMS else team

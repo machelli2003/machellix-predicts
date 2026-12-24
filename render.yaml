@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: machellix-predict
+    runtime: python
+    plan: free               # sleeps when quiet; use 0.5c-512mb ($7 a month) to keep it awake
+    region: frankfurt
+    # Trains the model during the build, so the app doesn't have to each time it wakes up
+    buildCommand: >-
+      pip install -r backend/requirements.txt &&
+      cd backend &&
+      python -c "import data, model; [data.sync(k) for k in model.LEAGUES]; model.load_model()"
+    startCommand: python backend/main.py
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.5
+      - key: HOST
+        value: 0.0.0.0
+      - key: CORS_ORIGINS    # the API is public and has no logins, so any site may read it
+        value: "*"
+      - key: ADMIN_KEY
+        generateValue: true
+      - key: MONGODB_URI     # Render asks for this when you deploy
+        sync: false
