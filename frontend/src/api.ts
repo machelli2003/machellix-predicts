@@ -48,12 +48,16 @@ export interface TrackRecord {
   backtest: Score; all_leagues: Score
 }
 
+type Market = Side | 'home_or_draw' | 'away_or_draw' | 'home_or_away' | 'over' | 'under' | 'btts'
+/** first is our own prediction when it was too risky and a safer version was used instead. */
 export interface SlipLeg {
   league: string; id: string; home: string; away: string; kickoff: string
-  market: 'home_win' | 'away_win' | 'over' | 'under'; line: number | null; odds: number; ours: number; theirs: number
+  market: Market
+  first?: null | { market: Market; line: number | null; ours: number }
+  line: number | null; odds: number; about?: boolean; ours: number; theirs: number
   result: null | Result
 }
-export interface Slip { state: 'open' | 'won' | 'lost' | 'void'; odds: number; legs: SlipLeg[] }
+export interface Slip { state: 'open' | 'won' | 'lost' | 'void'; odds: number; chance: number; legs: SlipLeg[] }
 export interface SlipReport { won: number; settled: number; days: { day: string; made_at: string; slips: Slip[] }[] }
 
 // On Vercel, VITE_API_URL is the Render address. It works with or without /api on the end.

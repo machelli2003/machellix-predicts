@@ -10,7 +10,7 @@ import { Record } from './components/Record'
 import { Season } from './components/Season'
 import { Slips } from './components/Slips'
 
-const TABS = [['', 'Matches', CalendarDays], ['slips', '5 odds', Ticket], ['tables', 'Tables', ListOrdered], ['results', 'Our results', CheckCheck]] as const
+const TABS = [['', 'Matches', CalendarDays], ['slips', 'Slips', Ticket], ['tables', 'Tables', ListOrdered], ['results', 'Our results', CheckCheck]] as const
 
 /** A stray % in a typed or cut-off link must not break the page. */
 const decode = (s: string) => { try { return decodeURIComponent(s) } catch { return s } }

@@ -12,7 +12,7 @@ import main
 from config import team_name
 from model import load_model
 from picks import Picks, _escaped
-from slips import HIGH, LOW, Slips, build, legs_for, status
+from slips import AIM, GOALS, RULES, SURE, Slips, build, leg_result, legs_for, price_list, status, sure_picks
 
 
 @pytest.fixture(scope="module")
@@ -264,40 +264,98 @@ def test_goal_prices_need_a_half_line():
     assert live._goals(whole) is None and live._goals({}) is None
 
 
+def prices(**ours):
+    """A price list where only the given chances matter; the bookmaker agrees with us."""
+    table = {(m, None): (30, 30, 3.0, False) for m in ("home_win", "draw", "away_win", "home_or_draw", "away_or_draw", "home_or_away", "btts")}
+    table |= {(k, n + .5): (30, 30, 3.0, False) for k in ("over", "under") for n in range(6)}
+    for name, v in ours.items():
+        market, _, line = name.partition("__")
+        table[market, float(line.replace("_", ".")) if line else None] = (v, v, round(95 / v, 2), False)
+    return table
+
+
+def test_a_first_prediction_above_60_is_kept():
+    assert (("home_win", None), ("home_win", None)) in sure_picks(prices(home_win=66, home_or_draw=85), 2.5)
+    assert (("over", 3.5), ("over", 3.5)) in sure_picks(prices(over__3_5=62, over__2_5=79), 3.5)
+
+
+def test_a_weaker_one_is_lowered_until_it_is_above_60():
+    assert (("over", 2.5), ("over", 3.5)) in sure_picks(prices(over__3_5=50, over__2_5=70, over__1_5=86), 3.5)
+    assert (("over", 1.5), ("over", 3.5)) in sure_picks(prices(over__3_5=50, over__2_5=60, over__1_5=80), 3.5)
+    assert (("under", 3.5), ("under", 2.5)) in sure_picks(prices(over__2_5=45, under__2_5=55, under__3_5=75), 2.5)
+    assert (("away_or_draw", None), ("away_win", None)) in sure_picks(prices(away_win=48, away_or_draw=74), None)
+    assert sure_picks(prices(home_win=48, home_or_draw=59), None) == []
+
+
 def test_legs_put_our_chance_next_to_the_bookmakers(model):
     m = live.parse_event(event(), "epl")
-    legs = {x["market"]: x for x in legs_for(m, "epl", lambda line: model.predict("epl", "Hull", "Liverpool", line))}
-    assert set(legs) == {"away_win", "over", "under"}               # 4.50 on Hull is too long for a slip
-    assert legs["away_win"]["odds"] == 1.71 and legs["over"]["line"] == 2.5
+    predict = lambda line: model.predict("epl", "Hull", "Liverpool", line)
+    table = price_list(m["odds"], predict)
+    assert table["away_win", None][2] == 1.71 and table["over", 2.5][2:] == (1.83, False)
+    assert table["home_or_draw", None][2] == round(1 / (1 / 4.5 + 1 / 3.8), 2)
+    chances = [table["over", n + .5][1] for n in range(6)]
+    assert chances == sorted(chances, reverse=True) and table["over", 1.5][2] < 1.83 < table["over", 3.5][2]
+    assert all(v[2] > 1 for k, v in table.items() if k[0] in GOALS)
+    legs = legs_for(m, "epl", predict)
+    assert legs and all(x["ours"] > SURE for x in legs)
     assert legs_for({**m, "odds": None}, "epl", None) == []
 
 
-def test_three_slips_of_about_five_with_no_match_twice():
-    day, slips = build([x for n in range(9) for x in (leg(n), leg(n, market="over", line=2.5, odds=1.8))])
+def several(n, day=1):
+    """One match with a fair spread of picks."""
+    return [leg(n, day, odds=1.4, ours=68, theirs=67), leg(n, day, market="over", line=1.5, odds=1.25, ours=77, theirs=76),
+            leg(n, day, market="home_or_draw", odds=1.25, ours=78, theirs=76),
+            leg(n, day, market="home_or_away", odds=1.28, ours=75, theirs=74)]
+
+
+def test_three_mixed_slips_of_five_with_no_match_twice():
+    day, slips = build([x for n in range(16) for x in several(n)])
     ids = [x["id"] for s in slips for x in s]
-    assert len(slips) == 3 and len(ids) == len(set(ids)) and day == leg(1)["kickoff"][:10]
+    assert len(slips) == 3 and len(ids) == len(set(ids)) == 15 and day == leg(1)["kickoff"][:10]
     for s in slips:
-        assert LOW <= status(s)["odds"] <= HIGH and len(s) <= 5
+        kinds = [x["market"] for x in s]
+        assert len(s) == 5 and status(s)["odds"] <= AIM and max(map(kinds.count, kinds)) <= 2
+        assert sum(k in GOALS for k in kinds) <= 2
 
 
-def test_quiet_day_borrows_from_the_next_days():
-    legs = [leg(1), *(leg(n, day=3) for n in range(2, 5)), *(leg(n, day=4) for n in range(5, 12))]
-    day, slips = build(legs)
+@pytest.mark.parametrize("market,line,right,wrong", [
+    ("draw", None, (1, 1), (1, 0)), ("home_or_draw", None, (0, 0), (0, 1)), ("away_or_draw", None, (2, 2), (1, 0)),
+    ("home_or_away", None, (0, 1), (1, 1)), ("btts", None, (1, 2), (3, 0)), ("under", 3.5, (2, 1), (2, 2)),
+    ("home_win", None, (1, 0), (0, 0)), ("away_win", None, (0, 1), (0, 0)), ("over", 2.5, (3, 0), (1, 1))])
+def test_every_kind_of_pick_is_settled(market, line, right, wrong):
+    x = leg(1, market=market, line=line)
+    assert leg_result(x, *right)["correct"] and not leg_result(x, *wrong)["correct"]
+
+
+def test_older_slips_are_remade_only_before_kickoff(tmp_path):
+    slips = Slips(Picks(uri="", path=tmp_path / "p.json"))
+    day = leg(0)["kickoff"][:10]
+    old = {"_id": day, "made_at": "x", "slips": [[leg(90)], [leg(91)], [leg(92)]]}
+    legs = [x for n in range(16) for x in several(n)]
+    slips.items[day] = old
+    assert not slips.ready() and slips.make(legs) and slips.items[day]["rules"] == RULES and slips.ready()
+    slips.items[day] = {**old, "slips": [[leg(90, day=-1)], [leg(91)], [leg(92)]]}
+    assert not slips.make(legs) and slips.items[day]["slips"][1][0]["id"] == "91"
+
+
+def test_short_day_shares_matches_then_borrows():
+    day, slips = build([x for n in range(9) for x in several(n)])   # 9 matches, 15 places
+    picks = [(x["id"], x["market"]) for s in slips for x in s]
+    assert len(picks) == len(set(picks)) == 15 and all(len({x["id"] for x in s}) == 5 for s in slips)
+    assert max(sum(i == n for i, _ in picks) for n, _ in picks) == 2
+    few = [x for n in range(3) for x in several(n)]
+    assert build(few) is None                                       # nothing half-finished gets published
+    day, slips = build(few + [x for n in range(3, 12) for x in several(n, 3)])
     assert day == leg(1)["kickoff"][:10] and len(slips) == 3
-    assert build(legs[:2]) is None                                  # nothing half-finished gets published
-
-
-def test_picks_both_sides_like_come_first():
-    likely, long = [leg(n) for n in range(9)], [leg(n, odds=2.4, ours=60, theirs=40) for n in range(20, 26)]
-    assert all(int(x["id"]) < 9 for s in build(likely + long)[1] for x in s)
 
 
 def test_slips_never_change_and_settle(tmp_path):
     picks = Picks(uri="", path=tmp_path / "p.json")
-    slips, legs = Slips(picks), [leg(n) for n in range(9)]
-    assert slips.make(legs) and not slips.make([{**x, "odds": 1.8} for x in legs])
-    one, two, three = next(iter(slips.items.values()))["slips"]
-    assert {x["odds"] for s in (one, two, three) for x in s} == {1.75} and slips.ready()
+    slips, legs = Slips(picks), [x for n in range(16) for x in several(n)]
+    assert slips.make(legs) and not slips.make([{**x, "odds": x["odds"] + 0.01} for x in legs])
+    item = next(iter(slips.items.values()))
+    item["slips"] = [[leg(1), leg(2), leg(3)], [leg(4), leg(5), leg(6)], [leg(7), leg(8), leg(9)]]
+    one, two, three = item["slips"]
     slips.settle("epl", [ended(x) for x in one[1:] + three] + [ended(two[0], 0, 0)], [one[0]])
     again = Slips(picks).summary()
     assert [s["state"] for s in again["days"][0]["slips"]] == ["won", "lost", "won"]
