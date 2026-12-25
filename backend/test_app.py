@@ -173,3 +173,60 @@ def test_feedback_and_limits(model, tmp_path):
     assert blocked.status_code == 429 and blocked.headers["access-control-allow-origin"] == "http://localhost:3000"
     assert c.get("/api/health").status_code == 200
     main.hits.clear()
+
+
+def test_predicted_score_agrees_with_over_under(model):
+    for home, away in (("Bayern Munich", "Dortmund"), ("Mainz", "Augsburg"), ("RB Leipzig", "Elversberg")):
+        p = model.predict("bundesliga", home, away)
+        goals = sum(map(int, p["predicted_score"].split("-")))
+        assert (goals > 2) == (p["goals"]["overs"]["2.5"] > 50)
+
+
+def test_scoring_level_follows_goals_but_never_sees_the_same_day():
+    from model import scoring_level
+    d = pd.DataFrame({"date": pd.date_range("2026-01-01", periods=200), "league": "epl", "lh": 1.5, "la": 1.3, "hg": 2, "ag": 2})
+    levels, now = scoring_level(d)
+    assert levels[0] == 1 and levels[-1] > 1.1 and now["epl"] > now["seriea"] > 1
+
+
+def test_dropped_connections_are_tried_again():
+    import socket
+    import threading
+    import web
+    server, seen = socket.create_server(("127.0.0.1", 0)), []
+
+    def serve():
+        for n in range(3):
+            c, _ = server.accept()
+            c.recv(2000)
+            seen.append(n)
+            if n == 2:                                              # hang up twice, then answer
+                c.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+            c.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    assert web.fetch(f"http://127.0.0.1:{server.getsockname()[1]}/").json() == {}
+    assert len(seen) == 3
+
+
+def test_a_failed_day_is_not_remembered_as_empty(monkeypatch):
+    clock, answers = [1000.0], [OSError("dropped"), ["match"]]
+
+    def feed():
+        a = answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+    monkeypatch.setattr(live.time, "time", lambda: clock[0])
+    assert live._cached(("epl", "test-day"), 1800, feed) is None
+    clock[0] += 61
+    assert live._cached(("epl", "test-day"), 1800, feed) == ["match"]
+    clock[0] += 1700
+    assert live._cached(("epl", "test-day"), 1800, feed) == ["match"]
+
+
+def test_predicted_scores_are_not_all_the_same(model):
+    teams = model.teams("epl")
+    totals = [sum(map(int, model.predict("epl", h, a)["predicted_score"].split("-"))) for h in teams[:10] for a in teams[10:]]
+    assert len(set(totals)) >= 4 and max(totals.count(t) for t in set(totals)) < 0.7 * len(totals)

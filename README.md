@@ -33,6 +33,7 @@ The first start downloads the latest results and trains the model, so give it a 
       analysis.py    writes the match preview from real numbers
       data.py        loads results and syncs football-data.co.uk
       live.py        ESPN scores, fixtures, tables and odds
+      web.py         shared downloader with retries
       picks.py       saved predictions and how they turned out
       config.py      settings and leagues
       teams.py       team names and shirt colours

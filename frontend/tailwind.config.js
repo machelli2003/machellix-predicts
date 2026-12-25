@@ -4,8 +4,7 @@ export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
-      colors: { ground: v('ground'), raised: v('raised'), line: v('line'), ink: v('ink'), muted: v('muted'), accent: v('accent'), navy: '#14284B', orange: '#F47A20', cream: '#FDF7EC' },
-      fontFamily: { sans: ["'Archivo Variable'", 'Arial', 'sans-serif'] },
+      colors: { page: v('page'), panel: v('panel'), hover: v('hover'), line: v('line'), ink: v('ink'), muted: v('muted'), live: v('live'), navy: '#14284b', orange: '#f47a20' },
     },
   },
 }

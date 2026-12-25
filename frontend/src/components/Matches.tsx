@@ -1,130 +1,77 @@
-import { FormEvent, useEffect, useRef, useState } from 'react'
-import { League, Match, Prediction, TableRow, clock, day, pct, predict, useApi } from '../api'
-import { useClubs } from '../clubs'
-import { MatchDetail } from './MatchDetail'
-import { Fold } from './Fold'
+import { useEffect, useRef } from 'react'
+import { League, Match, TrackRecord, clock, dayKey, matchLink, pct, shortDay, useLeagues } from '../api'
+import { Disc, useClubs } from '../clubs'
 
-type Target = { home: string; away: string; line: number; liveId?: string }
+let scroll = 0          // where the list was when a match was opened
 
-export function Matches({ league }: { league: League }) {
-  const { data: matches, error } = useApi<Match[]>(`/${league.id}/matches`, 60000)
-  const { data: table } = useApi<TableRow[]>(`/${league.id}/table`)
-  const { name, pick } = useClubs()
-  const [target, setTarget] = useState<Target | null>(null)
-  const [result, setResult] = useState<Prediction | null>(null)
-  const [problem, setProblem] = useState('')
-  const [form, setForm] = useState({ home: '', away: '', line: 2.5 })
-  const [open, setOpen] = useState(false)           // phones only: the match fills the screen
-  const [more, setMore] = useState(false)
-  const listScroll = useRef(0)
+export function Matches({ leagues, date, onDate }: { leagues: League[]; date: string; onDate: (d: string) => void }) {
+  const ids = leagues.map((l) => l.id)
+  const { data, error } = useLeagues<Match[]>(ids, 'matches', 60000)
+  const { data: records } = useLeagues<TrackRecord>(ids, 'record')
+  const { name } = useClubs()
+  const strip = useRef<HTMLDivElement>(null)
 
-  const live = matches?.filter((m) => m.state === 'in') ?? []
-  const next = matches?.filter((m) => m.state === 'pre') ?? []
-  const done = matches?.filter((m) => m.state === 'post').reverse() ?? []
-  const liveMatch = target?.liveId ? live.find((m) => m.id === target.liveId) : undefined
-  const liveKey = liveMatch && [liveMatch.minute, liveMatch.home_goals, liveMatch.away_goals, liveMatch.home_reds, liveMatch.away_reds].join()
+  const every = Object.values(data).flat().filter((m) => m.state !== 'off')
+  const today = dayKey(new Date())
+  const dates = [...new Set([today, ...every.map((m) => dayKey(m.kickoff))])].sort()
+  const loaded = Object.keys(data).length === ids.length
+  const next = every.some((m) => m.state === 'in' || dayKey(m.kickoff) === today) ? today : dates.find((d) => d > today) ?? today
+  const shown = date || (loaded || error ? next : '')
+  const label = (d: string) => (d === today ? 'Today' : shortDay(`${d}T12:00`))
 
-  // On a computer, show the first live or upcoming match straight away
+  // Keep the chosen day in the middle of the strip
   useEffect(() => {
-    const first = live[0] ?? next[0]
-    if (!target && first) setTarget({ home: first.home, away: first.away, line: 2.5, liveId: live[0]?.id })
-  }, [matches])
+    const box = strip.current, on = box?.querySelector<HTMLElement>('[aria-pressed=true]')
+    if (box && on) box.scrollLeft = on.offsetLeft - (box.clientWidth - on.clientWidth) / 2
+  }, [shown, dates.length])
 
-  // Re-run when the target changes, and as a live match moves on
-  useEffect(() => {
-    if (!target) return
-    let on = true
-    predict(league.id, target.home, target.away, target.line, liveMatch)
-      .then((r) => { if (on) { setResult(r); setProblem('') } })
-      .catch((e: Error) => { if (on) { setResult(null); setProblem(e.message) } })
-    return () => { on = false }
-  }, [target, liveKey])
+  useEffect(() => { if (loaded && scroll) { window.scrollTo(0, scroll); scroll = 0 } }, [loaded])
 
-  // The phone's own back button closes the match
-  useEffect(() => {
-    const back = () => setOpen(false)
-    window.addEventListener('popstate', back)
-    return () => window.removeEventListener('popstate', back)
-  }, [])
-  const wasOpen = useRef(false)
-  useEffect(() => {
-    if (open !== wasOpen.current && window.innerWidth < 1024) window.scrollTo(0, open ? 0 : listScroll.current)
-    wasOpen.current = open
-  }, [open])
-
-  const show = (t: Target) => {
-    if (t.home !== target?.home || t.away !== target?.away) setResult(null)
-    setTarget(t)
-    if (window.innerWidth < 1024 && !open) {
-      listScroll.current = window.scrollY
-      history.pushState({ match: true }, '')
-      setOpen(true)
-    }
-  }
-  const submit = (e: FormEvent) => { e.preventDefault(); show(form) }
-  const teams = table?.map((r) => r.team).sort((a, b) => name(a).localeCompare(name(b))) ?? []
-
-  const row = (m: Match) => {
-    const chosen = target?.home === m.home && target?.away === m.away
-    const c = m.prediction
+  const row = (l: League, m: Match) => {
+    const live = m.state === 'in', done = m.state === 'post', p = m.prediction
+    const saved = done ? records[l.id]?.live.recent.find((x) => x._id === `${l.id}-${m.id}`) : undefined
+    const pick = p?.pick ?? saved?.pick
+    const side = (id: string, mine: boolean, goals: number) => (
+      <span className="flex items-center gap-2.5">
+        <Disc id={id} />
+        <span className={`min-w-0 flex-1 truncate ${mine ? 'font-semibold' : ''}`}>{name(id)}</span>
+        {(live || done) && <span className={`w-5 text-right font-semibold ${live ? 'text-live' : ''}`}>{goals}</span>}
+      </span>
+    )
     return (
-      <button key={m.id} onClick={() => show({ home: m.home, away: m.away, line: 2.5, liveId: m.state === 'in' ? m.id : undefined })}
-        className={`grid w-full grid-cols-[1fr_auto] items-center gap-3 rounded-md px-3 py-3 text-left hover:bg-raised ${chosen ? 'lg:bg-raised' : ''}`}>
-        <span>
-          <span className="block font-semibold">{name(m.home)} v {name(m.away)}</span>
-          {c && <span className="block text-sm text-muted">{pick(c.pick, m.home, m.away)}, {pct(c.outcome[c.pick])}</span>}
+      <a key={m.id} href={matchLink(l.id, m.home, m.away)} onClick={() => { scroll = window.scrollY }}
+        className="grid grid-cols-[2.7rem_1fr_4.2rem] items-center gap-2 border-b border-line px-4 py-2.5 last:border-0 hover:bg-hover sm:grid-cols-[3.5rem_1fr_5.5rem]">
+        <span className={`text-sm ${live ? 'font-semibold text-live' : 'text-muted'}`}>{live ? `${m.minute}'` : done ? 'FT' : clock(m.kickoff)}</span>
+        <span className="min-w-0 space-y-1.5">{side(m.home, pick === 'home_win', m.home_goals)}{side(m.away, pick === 'away_win', m.away_goals)}</span>
+        <span className="border-l border-line pl-3 text-center leading-snug">
+          {p && <><span className="block font-semibold">{p.predicted_score}</span><span className="block text-sm text-muted">{pct(p.outcome[p.pick])}</span></>}
+          {saved && <><span className="block font-semibold">{saved.predicted_score}</span><span className={`block text-sm ${saved.result?.correct ? 'text-muted' : 'text-live'}`}>{saved.result ? (saved.result.correct ? 'Right' : 'Wrong') : ''}</span></>}
         </span>
-        {m.state === 'in'
-          ? <span className="text-right"><span className="block font-bold tabular-nums">{m.home_goals}-{m.away_goals}</span><span className="block text-sm text-accent">{m.minute}'</span></span>
-          : <span className="text-sm tabular-nums text-muted">{clock(m.kickoff)}</span>}
-      </button>
+      </a>
     )
   }
 
-  const allDays = [...new Set(next.map((m) => day(m.kickoff)))]
-  const days = more ? allDays : allDays.slice(0, 2)
+  const sections = leagues.map((l) => ({ l, rows: (data[l.id] ?? []).filter((m) => m.state !== 'off' && dayKey(m.kickoff) === shown) })).filter((s) => s.rows.length)
   return (
-    <div className="items-start gap-14 lg:grid lg:grid-cols-[320px_1fr]">
-      <div className={`space-y-8 lg:block ${open ? 'hidden' : ''}`}>
-        <section className="-mx-3 space-y-5">
-          {live.length > 0 && <div><h2 className="px-3 pb-1 text-sm font-semibold text-accent">Live now</h2>{live.map(row)}</div>}
-          {days.map((d) => <div key={d}><h2 className="px-3 pb-1 text-sm text-muted">{d}</h2>{next.filter((m) => day(m.kickoff) === d).map(row)}</div>)}
-          {allDays.length > 2 && !more && <button onClick={() => setMore(true)} className="px-3 py-2 text-sm font-semibold text-accent">Show more days</button>}
-          {!matches && !error && <p className="px-3 text-muted">Loading matches</p>}
-          {error && !matches && <p className="px-3 text-accent">{error}</p>}
-          {matches && !live.length && !next.length && <p className="px-3 text-muted">No fixtures found for the next two weeks. You can still predict any two teams below.</p>}
+    <>
+      <div ref={strip} className="panel relative flex overflow-x-auto border-b border-line [scrollbar-width:none] sm:mb-4 sm:border-0">
+        {dates.map((d) => (
+          <button key={d} aria-pressed={d === shown} onClick={() => onDate(d)}
+            className={`shrink-0 border-b-[3px] px-4 pb-2.5 pt-3 text-sm ${d === shown ? 'border-orange font-semibold' : 'border-transparent text-muted hover:text-ink'}`}>{label(d)}</button>
+        ))}
+      </div>
+
+      {sections.map(({ l, rows }) => (
+        <section key={l.id} className="panel mb-2.5 sm:mb-4">
+          <h2 className="flex items-baseline justify-between border-b border-line px-4 py-2.5 text-sm">
+            <a href={`#/tables/${l.id}`} className="hover:underline"><b className="font-semibold">{l.name}</b> <span className="text-muted">{l.country}</span></a>
+            <span className="w-[4.2rem] text-center text-xs text-muted sm:w-[5.5rem] sm:pl-3">Prediction</span>
+          </h2>
+          {rows.map((m) => row(l, m))}
         </section>
-
-        <div><Fold title="Predict any match"><form onSubmit={submit} className="space-y-3">
-          {(['home', 'away'] as const).map((s) => (
-            <label key={s} className="block text-sm text-muted">{s === 'home' ? 'Home team' : 'Away team'}
-              <select required className="field mt-1" value={form[s]} onChange={(e) => setForm({ ...form, [s]: e.target.value })}>
-                <option value="">Choose a team</option>
-                {teams.filter((t) => t !== form[s === 'home' ? 'away' : 'home']).map((t) => <option key={t} value={t}>{name(t)}</option>)}
-              </select>
-            </label>
-          ))}
-          <label className="block text-sm text-muted">Goals line
-            <select className="field mt-1" value={form.line} onChange={(e) => setForm({ ...form, line: +e.target.value })}>
-              {[0.5, 1.5, 2.5, 3.5, 4.5].map((l) => <option key={l}>{l}</option>)}
-            </select>
-          </label>
-          <button className="w-full rounded-md bg-orange py-3 font-bold text-navy hover:brightness-105">Predict match</button>
-        </form></Fold>
-
-        {done.length > 0 && (
-          <Fold title="Latest results">
-            {done.slice(0, 10).map((m) => <div key={m.id} className="flex justify-between py-1.5 text-sm"><span>{name(m.home)} v {name(m.away)}</span><span className="num font-semibold">{m.home_goals}-{m.away_goals}</span></div>)}
-          </Fold>
-        )}
-        </div>
-      </div>
-
-      <div className={`lg:block ${open ? '' : 'hidden'}`}>
-        <button onClick={() => history.back()} className="mb-4 rounded-md border border-line px-4 py-2.5 font-semibold lg:hidden">Back to matches</button>
-        {problem && <p className="text-accent">{problem}</p>}
-        {result ? <MatchDetail p={result} /> : !problem && <p className="text-muted">{target ? 'Working out the prediction' : 'Choose a match to see the full prediction.'}</p>}
-      </div>
-    </div>
+      ))}
+      {!sections.length && <p className="panel p-4 text-muted">{!shown ? 'Loading matches' : error && !every.length ? error : 'No matches on this day.'}</p>}
+      <p className="px-4 pt-2 sm:px-0"><a href="#/any" className="underline underline-offset-4">Predict any two teams</a></p>
+    </>
   )
 }

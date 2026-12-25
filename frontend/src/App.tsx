@@ -1,86 +1,83 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { CalendarDays, CheckCheck, ListOrdered, Moon, Sun } from 'lucide-react'
 import { League, useApi } from './api'
 import { Clubs } from './clubs'
+import { AnyMatch } from './components/AnyMatch'
 import { Feedback } from './components/Feedback'
+import { MatchDetail } from './components/MatchDetail'
 import { Matches } from './components/Matches'
-import { Season } from './components/Season'
 import { Record } from './components/Record'
+import { Season } from './components/Season'
 
-const TABS = ['Matches', 'Season', 'Track record'] as const
+const TABS = [['', 'Matches', CalendarDays], ['tables', 'Tables', ListOrdered], ['results', 'Our results', CheckCheck]] as const
 
-function Logo() {
-  return (
-    <div className="flex items-center gap-2 sm:gap-2.5">
-      <svg viewBox="0 0 32 32" className="h-8 w-8" aria-hidden="true">
-        <rect width="32" height="32" rx="7" fill="#FDF7EC" />
-        <path d="M6 23V11l7 8 7-9v13" fill="none" stroke="#14284B" strokeWidth="3.2" strokeLinejoin="round" strokeLinecap="round" />
-        <circle cx="26" cy="8" r="3" fill="#F47A20" />
-      </svg>
-      <h1 className="wide whitespace-nowrap text-[15px] sm:text-xl">Machellix Predict</h1>
-    </div>
-  )
+/** The address holds the page, so matches can be shared and the back button works. */
+function useRoute() {
+  const read = () => location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent)
+  const [route, setRoute] = useState(read)
+  useEffect(() => {
+    const change = () => setRoute(read())
+    window.addEventListener('hashchange', change)
+    return () => window.removeEventListener('hashchange', change)
+  }, [])
+  return route
 }
 
-/** Shown until the server answers. Says nothing for the first two seconds, so a quick load doesn't flicker. */
-function Waking({ error }: { error: string }) {
+/** Says nothing for the first two seconds, so a quick load doesn't flicker. */
+function Starting({ error }: { error: string }) {
   const [seconds, setSeconds] = useState(0)
   useEffect(() => {
     const t = setInterval(() => setSeconds((s) => s + 1), 1000)
     return () => clearInterval(t)
   }, [])
   if (seconds < 2) return null
-  if (seconds > 150 && error) return <p className="py-10 text-center text-accent">{error}</p>
-  return (
-    <div role="status" className="py-16 text-center">
-      <p className="text-xl font-bold">Waking up the server</p>
-      <p className="mt-2 text-muted">The first visit can take about a minute. This page will load by itself.</p>
-    </div>
-  )
+  return <p role="status" className="panel p-4">{seconds > 150 && error ? error : 'Starting the server. The first visit can take about a minute, then the matches will show here.'}</p>
 }
 
 export default function App() {
-  const [league, setLeague] = useState('epl')
-  const [tab, setTab] = useState<(typeof TABS)[number]>('Matches')
+  const [page = '', a = '', b = '', c = ''] = useRoute()
   const [theme, setTheme] = useState(document.documentElement.dataset.theme)
-  const { data: leagues, error } = useApi<League[]>('/leagues', 60000)
-  const current = leagues?.find((l) => l.id === league)
+  const [date, setDate] = useState('')
+  const { data: leagues, error } = useApi<League[]>('/leagues')
+  const clubs = useMemo(() => Object.assign({}, ...(leagues ?? []).map((l) => l.clubs)), [leagues])
+  const league = leagues?.find((l) => l.id === a) ?? leagues?.[0]
+  const tab = page === 'tables' || page === 'results' ? page : ''
   const flip = () => {
     const next = theme === 'dark' ? 'light' : 'dark'
     document.documentElement.dataset.theme = next
-    try { localStorage.setItem('theme', next) } catch { /* private window: the choice lasts until reload */ }
+    try { localStorage.setItem('theme', next) } catch { /* private window: lasts until reload */ }
     setTheme(next)
   }
+  const Icon = theme === 'dark' ? Sun : Moon
 
   return (
-    <Clubs.Provider value={current?.clubs ?? {}}>
-      <header className="bg-navy text-cream">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-2 px-4 pt-4">
-          <Logo />
-          <div className="-mr-2 flex">
-            <Feedback page={`${tab}, ${current?.name ?? league}`} />
-            <button onClick={flip} className="rounded-md px-2 py-2 text-sm text-cream/80 hover:text-cream" aria-label="Switch between light and dark">{theme === 'dark' ? 'Light' : 'Dark'}</button>
-          </div>
-          <div className="flex w-full flex-wrap items-end justify-between gap-x-6">
-            <nav className="-ml-3 flex">
-              {TABS.map((t) => (
-                <button key={t} onClick={() => setTab(t)} aria-current={tab === t ? 'page' : undefined}
-                  className={`border-b-4 px-3 pb-2.5 pt-3 text-sm font-semibold ${tab === t ? 'border-orange' : 'border-transparent text-cream/75 hover:text-cream'}`}>{t}</button>
-              ))}
-            </nav>
-            <select aria-label="League" value={league} onChange={(e) => setLeague(e.target.value)}
-              className="mb-2.5 w-full rounded-md border border-cream/40 bg-navy px-3 py-2 text-base sm:w-auto sm:text-sm">
-              {(leagues ?? [{ id: 'epl', name: 'Premier League' }]).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-            </select>
-          </div>
+    <Clubs.Provider value={clubs}>
+      <header className="bg-navy text-white">
+        <div className="mx-auto flex h-14 max-w-[760px] items-center gap-1 px-4 sm:px-0">
+          <a href="#/" className="mr-auto text-[17px] font-bold">Machellix Predict</a>
+          <nav className="mr-3 hidden h-full sm:flex">
+            {TABS.map(([p, label]) => <a key={p} href={`#/${p}`} aria-current={tab === p ? 'page' : undefined} className={`flex items-center border-b-[3px] px-3 pt-[3px] ${tab === p ? 'border-orange' : 'border-transparent text-white/75 hover:text-white'}`}>{label}</a>)}
+          </nav>
+          <Feedback page={location.hash || 'Matches'} />
+          <button onClick={flip} aria-label={theme === 'dark' ? 'Switch to light' : 'Switch to dark'} className="-mr-2 rounded-[3px] p-2 text-white/85 hover:text-white"><Icon size={19} /></button>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-6">
-        {!leagues && <Waking error={error} />}
-        {current && tab === 'Matches' && <Matches key={league} league={current} />}
-        {current && tab === 'Season' && <Season league={current} />}
-        {current && tab === 'Track record' && <Record league={current} />}
-        <p className="mt-12 border-t border-line pt-4 text-xs text-muted">Predictions are probabilities, not guarantees. If you bet, only stake what you can afford to lose. 18+.</p>
+
+      <main className="mx-auto max-w-[760px] pb-24 sm:pb-10 sm:pt-4">
+        {!leagues || !league ? <Starting error={error} />
+          : page === 'match' && b && c ? <MatchDetail key={`${a}${b}${c}`} league={league} home={b} away={c} />
+            : page === 'tables' ? <Season leagues={leagues} league={league} />
+              : page === 'results' ? <Record leagues={leagues} />
+                : page === 'any' ? <AnyMatch leagues={leagues} />
+                  : <Matches leagues={leagues} date={date} onDate={setDate} />}
+        <p className="px-4 pt-6 text-xs text-muted sm:px-0">18+. These are estimates and they are often wrong. Don't bet money you can't lose.</p>
       </main>
+
+      <nav className="fixed inset-x-0 bottom-0 grid grid-cols-3 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] sm:hidden">
+        {TABS.map(([p, label, TabIcon]) => (
+          <a key={p} href={`#/${p}`} aria-current={tab === p ? 'page' : undefined} className={`flex flex-col items-center gap-0.5 py-2 text-xs ${tab === p ? 'font-semibold' : 'text-muted'}`}><TabIcon size={20} strokeWidth={tab === p ? 2.3 : 1.7} />{label}</a>
+        ))}
+      </nav>
     </Clubs.Provider>
   )
 }

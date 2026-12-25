@@ -25,7 +25,9 @@ from config import BASE, CACHE_DIR, LEAGUES
 # Chosen on 2020/21-2023/24 only; 2024/25 onward is kept as the honest test
 GOALS = {"decay": 0.002, "goal_share": 1.0}
 SHOTS = {"decay": 0.003, "goal_share": 0.2}
-SHRINK, NEW_TEAM, RHO, SIZE = 3.0, 0.15, -0.07, 11
+SHRINK, NEW_TEAM, RHO, SIZE = 3.0, 0.15, -0.10, 11
+# How fast the scoring level adapts: half-life in days, then how many matches of evidence it takes to move
+LEVEL_HALF_LIFE, LEVEL_PRIOR_ALL, LEVEL_PRIOR_LEAGUE = 45, 300, 100
 HISTORY_DAYS, TEST_FROM = 1500, "2024-07-01"
 I, J = np.indices((SIZE, SIZE))
 OUTCOMES = ("home_win", "draw", "away_win")
@@ -137,8 +139,16 @@ def percentages(values) -> list:
     return [v / 10 for v in out.tolist()]
 
 
-def markets(grid: np.ndarray, line: float, hg=0, ag=0) -> dict:
-    """Every market from one grid. hg/ag are goals already scored (in-play)."""
+def match_goals(over_2_5: float) -> int:
+    """Total goals to show in the predicted score. Taking the likeliest score every time gives 1-0 or 2-1
+    for almost every match, so the total moves with the chance of over 2.5 instead: tight matches get 1 or 2,
+    open ones 4 or more. 12 was chosen on 2020/21-2023/24, where it gives the same average as real matches."""
+    return int(np.clip(np.floor(3 + 12 * (over_2_5 - 0.5)), 1, 6))
+
+
+def markets(grid: np.ndarray, line: float, total: int, hg=0, ag=0) -> dict:
+    """Every market from one grid. total is the goals to aim for in the predicted score;
+    hg/ag are goals already scored (in-play)."""
     H, A = I + hg, J + ag
 
     def pct(mask): return round(float(grid[mask].sum()) * 100, 1)
@@ -147,7 +157,9 @@ def markets(grid: np.ndarray, line: float, hg=0, ag=0) -> dict:
     pick = OUTCOMES[int(np.argmax(o))]
     region = {"home_win": H > A, "draw": H == A, "away_win": H < A}[pick]
     order = np.argsort(grid, axis=None)[::-1][:5]
-    best = np.argmax(np.where(region, grid, -1))
+    # The likeliest score that fits the pick and the number of goals we expect
+    gap = np.where(region & (grid > 1e-9), np.abs(H + A - total), np.inf)
+    best = np.argmax(np.where(gap == gap.min(), grid, -1))
     score = lambda k: f"{H.flat[k]}-{A.flat[k]}"
     overs = {str(x): pct(H + A > x) for x in (0.5, 1.5, 2.5, 3.5, 4.5)}
     # Whole-number lines refund on an exact hit, so compare only the winning sides
@@ -200,6 +212,49 @@ class Combiner:
         return self.home.predict(X), self.away.predict(X)
 
 
+def _out_of_sample(past: pd.DataFrame) -> tuple:
+    """Expected goals for every match since 2019, each season from a combiner trained only on earlier ones.
+    Also returns the newest of those combiners, which is the one used for live predictions."""
+    parts, start, combine = [], pd.Timestamp("2019-07-01"), None
+    while start <= past["date"].max():
+        end = start + pd.DateOffset(years=1)
+        season = past[(past["date"] >= start) & (past["date"] < end)]
+        if len(season):
+            combine = Combiner(past[past["date"] < start])
+            lh, la = combine(season.gh, season.ga, season.sh, season.sa, season.elo)
+            parts.append(season.assign(lh=lh, la=la))
+        start = end
+    return pd.concat(parts).sort_values("date").reset_index(drop=True), combine
+
+
+def scoring_level(d: pd.DataFrame) -> tuple:
+    """How freely each league is scoring compared with what we expected, from earlier days only.
+    1.08 means 8% more goals than expected lately. Returns the level for every row, and the level now."""
+    day = (d["date"] - d["date"].min()).dt.days.values
+    league, expected, scored = d["league"].values, (d.lh + d.la).values, (d.hg + d.ag).values
+    typical = 2.8                                       # goals in an average match
+    sums = {k: np.zeros(2) for k in ["all", *LEAGUES]}  # recent goals scored, goals expected
+
+    def now(k):
+        a, n = LEVEL_PRIOR_ALL * typical, LEVEL_PRIOR_LEAGUE * typical
+        overall = (a + sums["all"][0]) / (a + sums["all"][1])
+        return (n * overall + sums[k][0]) / (n + sums[k][1])
+
+    levels, i = np.ones(len(d)), 0
+    while i < len(d):
+        j = i + int(np.searchsorted(day[i:], day[i], side="right"))
+        if i:
+            fade = 0.5 ** ((day[i] - day[i - 1]) / LEVEL_HALF_LIFE)
+            for v in sums.values():
+                v *= fade
+        levels[i:j] = [now(k) for k in league[i:j]]
+        for q in range(i, j):
+            for k in ("all", league[q]):
+                sums[k] += (scored[q], expected[q])
+        i = j
+    return levels, {k: float(now(k)) for k in LEAGUES}
+
+
 class Model:
     """Everything needed to predict any supported league."""
 
@@ -217,8 +272,11 @@ class Model:
             now = df["date"].max() + pd.Timedelta(days=1)
             self.goals[league], self.shots[league] = Ratings(df, now, **GOALS), Ratings(df, now, **SHOTS)
         past = pd.concat(past).sort_values("date").reset_index(drop=True)
-        self.combine = Combiner(past)
-        self.performance = self._backtest(past)
+        tested, self.combine = _out_of_sample(past)
+        levels, self.level = scoring_level(tested)
+        tested["lh"] *= levels
+        tested["la"] *= levels
+        self.performance = self._backtest(tested)
 
     # ---- predicting
     def expected_goals(self, league: str, home: str, away: str) -> tuple:
@@ -227,21 +285,24 @@ class Model:
         gap = elo.get(home, floor) - elo.get(away, floor)
         lh, la = self.combine(*([v] for v in (*self.goals[league].goals(home, away),
                                               *self.shots[league].goals(home, away), gap)))
-        return float(lh[0]), float(la[0])
+        return float(lh[0]) * self.level[league], float(la[0]) * self.level[league]
 
     def predict(self, league: str, home: str, away: str, line=2.5) -> dict:
         lh, la = self.expected_goals(league, home, away)
+        grid = grids(lh, la)[0]
         return {"expected_goals": {"home": round(lh, 2), "away": round(la, 2), "total": round(lh + la, 2)},
-                **markets(grids(lh, la)[0], line)}
+                **markets(grid, line, match_goals(grid[I + J > 2].sum()))}
 
     def predict_live(self, league, home, away, minute, hg, ag, line=2.5, home_reds=0, away_reds=0) -> dict:
         lh, la = self.expected_goals(league, home, away)
         left = self.time_left(league, minute)
+        full = match_goals(grids(lh, la)[0][I + J > 2].sum())
+        total = hg + ag + round(full * left)            # what is on the board, plus a fair share of the rest
         # Rule of thumb: each red card costs a side about a third of its goals and lifts the opponent's
         lh *= left * 0.67 ** home_reds * 1.25 ** away_reds
         la *= left * 0.67 ** away_reds * 1.25 ** home_reds
         return {"expected_goals": {"home": round(lh, 2), "away": round(la, 2), "total": round(lh + la, 2)},
-                **markets(grids(lh, la, rho=0)[0], line, hg, ag)}
+                **markets(grids(lh, la, rho=0)[0], line, total, hg, ag)}
 
     def time_left(self, league: str, minute: float) -> float:
         """Share of a match's goals still to come, from this league's own half-time scores."""
@@ -306,18 +367,8 @@ class Model:
 
     # ---- honest record
     @staticmethod
-    def _backtest(past: pd.DataFrame) -> dict:
-        """Score each season using a combiner trained only on the seasons before it."""
-        parts, first = [], pd.Timestamp(TEST_FROM)
-        while first <= past["date"].max():
-            end = first + pd.DateOffset(years=1)
-            te = past[(past["date"] >= first) & (past["date"] < end)]
-            if len(te):
-                lh, la = Combiner(past[past["date"] < first])(te.gh, te.ga, te.sh, te.sa, te.elo)
-                parts.append(te.assign(lh=lh, la=la))
-            first = end
-        test = pd.concat(parts)
-        before = past[past["date"] < TEST_FROM]
+    def _backtest(tested: pd.DataFrame) -> dict:
+        test, before = tested[tested["date"] >= TEST_FROM], tested[tested["date"] < TEST_FROM]
         report = {k: _score(g, before[before["league"] == k]) for k, g in test.groupby("league")}
         report["all"] = _score(test, before)
         return report
@@ -348,6 +399,8 @@ def _score(d: pd.DataFrame, before: pd.DataFrame) -> dict:
         "always_home_accuracy": round(float((y == 0).mean()) * 100, 1),
         "over_2_5_accuracy": round(float(((over > 0.5) == (d.hg + d.ag > 2.5)).mean()) * 100, 1),
         "btts_accuracy": round(float(((btts > 0.5) == ((d.hg > 0) & (d.ag > 0))).mean()) * 100, 1),
+        "goals_expected": round(float((d.lh + d.la).mean()), 2),
+        "goals_scored": round(float((d.hg + d.ag).mean()), 2),
         "log_loss": round(_log_loss(p, y), 4),
         "baseline_log_loss": round(_log_loss(np.tile(base, (len(d), 1)), y), 4),
         "calibration": bands, "market": None,

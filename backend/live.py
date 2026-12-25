@@ -6,35 +6,32 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
-import requests
-
 from config import LEAGUES, team_name
+from web import fetch as download, reason
 
 HOST = "https://site.api.espn.com/apis"
 _cache, _locks, _guard = {}, {}, threading.Lock()
 
 
 def _cached(key, ttl, fetch):
-    """Fetch at most once per ttl. If the feed is down, keep serving the last good answer."""
+    """Fetch at most once per ttl. If the feed is down, keep the last good answer and try again in a minute."""
     with _guard:
         lock = _locks.setdefault(key, threading.Lock())
     with lock:
-        at, value = _cache.get(key, (0, None))
-        if time.time() - at < ttl:
+        fresh_until, value = _cache.get(key, (0, None))
+        if time.time() < fresh_until:
             return value
         try:
             value = fetch()
         except Exception as exc:
-            print(f"[live] {key}: {exc}")
+            print(f"[live] {' '.join(key)}: {reason(exc)}, trying again in a minute")
             ttl = min(ttl, 60)
-        _cache[key] = (time.time(), value)
+        _cache[key] = (time.time() + ttl, value)
         return value
 
 
 def _get(url):
-    r = requests.get(url, timeout=8, headers={"User-Agent": "Mozilla/5.0"})
-    r.raise_for_status()
-    return r.json()
+    return download(url).json()
 
 
 def minute_of(clock: str) -> int:

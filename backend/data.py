@@ -7,9 +7,9 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
 import pandas as pd
-import requests
 
 from config import DATA_DIR, LEAGUES, team_name
+from web import fetch, reason
 
 FIRST_SEASON = 2014
 STATS = {"hg": "FTHG", "ag": "FTAG", "hthg": "HTHG", "htag": "HTAG", "hs": "HS", "as": "AS",
@@ -93,12 +93,11 @@ def _download(league: str, start: int) -> pd.DataFrame:
     code = f"{start % 100:02d}{(start + 1) % 100:02d}"
     url = f"https://www.football-data.co.uk/mmz4281/{code}/{LEAGUES[league]['fd']}.csv"
     try:
-        r = requests.get(url, timeout=20)
-        r.raise_for_status()
+        r = fetch(url, timeout=20)
         raw = pd.read_csv(io.StringIO(r.content.decode("utf-8-sig", errors="replace")), on_bad_lines="skip")
         return parse_results(raw, start, league)
     except Exception as exc:
-        print(f"[sync] {league} {season_label(start)}: {exc}")
+        print(f"[sync] {league} {season_label(start)}: {reason(exc)}, keeping the results we have")
         return pd.DataFrame(columns=COLUMNS)
 
 

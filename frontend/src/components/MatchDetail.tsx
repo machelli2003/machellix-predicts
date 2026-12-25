@@ -1,114 +1,114 @@
-import { Prediction, TeamFacts, clock, day, pct } from '../api'
-import { Shirt, useClubs } from '../clubs'
-import { Confidence } from './Confidence'
-import { Fold } from './Fold'
-import { OutcomeBar } from './OutcomeBar'
+import { useEffect, useState } from 'react'
+import { ChevronLeft } from 'lucide-react'
+import { League, Match, Prediction, TeamFacts, clock, longDay, pct, predict, useApi } from '../api'
+import { Disc, useClubs } from '../clubs'
 
-const TONE = { W: 'bg-navy text-cream ring-1 ring-muted/60', D: 'bg-raised text-ink ring-1 ring-muted/60', L: 'bg-orange text-navy' }
+const VIEWS = ['Prediction', 'Goals', 'Form'] as const
+const MARK = { W: 'bg-navy text-white', D: 'bg-line text-ink', L: 'bg-orange text-navy' }
+
+const Rows = ({ title, rows }: { title: string; rows: [string, string][] }) => (
+  <section className="panel mt-2.5 sm:mt-4">
+    <h2 className="panel-title">{title}</h2>
+    <dl>{rows.map(([k, v]) => <div key={k} className="row"><dt>{k}</dt><dd className="whitespace-nowrap font-semibold">{v}</dd></div>)}</dl>
+  </section>
+)
 
 function Form({ team, f }: { team: string; f: TeamFacts }) {
   const { name } = useClubs()
-  const stats: [string, number | null][] = [['Scored per game', f.scored], ['Conceded per game', f.conceded], ['Estimated xG per game', f.xg], ['Estimated xG against', f.xg_against]]
   return (
-    <div>
-      <div className="flex items-center justify-between gap-3">
-        <h4 className="font-semibold">{name(team)}</h4>
-        <div className="flex gap-1">
-          {f.form.map((g) => (
-            <span key={g.date} title={`${g.venue === 'H' ? 'Home to' : 'Away at'} ${name(g.opponent)}, ${g.score}`}
-              className={`grid h-6 w-6 place-items-center rounded-sm text-xs font-bold ${TONE[g.result]}`}>{g.result}</span>
-          ))}
+    <section className="panel mt-2.5 sm:mt-4">
+      <h2 className="panel-title flex items-center gap-2.5"><Disc id={team} />{name(team)}, last five</h2>
+      {[...f.form].reverse().map((g) => (
+        <div key={g.date} className="flex items-center gap-3 border-b border-line px-4 py-2 last:border-0">
+          <span className={`grid h-6 w-6 place-items-center text-xs font-bold ${MARK[g.result]}`}>{g.result}</span>
+          <span className="w-9 font-semibold">{g.score}</span>
+          <span>{name(g.opponent)}</span><span className="ml-auto text-sm text-muted">{g.venue === 'H' ? 'Home' : 'Away'}</span>
         </div>
-      </div>
-      <dl className="mt-3 grid grid-cols-2 gap-y-1.5 text-sm">
-        {stats.map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd className="num">{v === null ? 'n/a' : v.toFixed(1)}</dd></div>)}
-      </dl>
-    </div>
+      ))}
+    </section>
   )
 }
 
-export function MatchDetail({ p }: { p: Prediction }) {
-  const { name, pick, kits } = useClubs()
-  const home = name(p.home), away = name(p.away), kit = kits(p.home, p.away)
-  const outcomes = [['home_win', home], ['draw', 'Draw'], ['away_win', away]] as const
-  const rows: [string, number][] = [
-    [`Over ${p.goals.line} goals`, p.goals.over], [`Under ${p.goals.line} goals`, p.goals.under],
-    ['Both teams score', p.btts.yes], [`${home} or draw`, p.double_chance.home_or_draw],
-    [`${away} or draw`, p.double_chance.away_or_draw], [`${home} clean sheet`, p.clean_sheet.home],
-    [`${away} clean sheet`, p.clean_sheet.away],
-  ]
-  const side = (s: 'home' | 'away') => (
-    <div className="flex min-w-0 flex-col items-center gap-2 text-center">
-      <Shirt colours={kit[s]} className="h-12 w-12 sm:h-16 sm:w-16" />
-      <h2 className="font-bold leading-tight sm:text-xl">{s === 'home' ? home : away}</h2>
+export function MatchDetail({ league, home, away }: { league: League; home: string; away: string }) {
+  const { data: matches } = useApi<Match[]>(`/${league.id}/matches`, 60000)
+  const { name, pick } = useClubs()
+  const [p, setP] = useState<Prediction | null>(null)
+  const [problem, setProblem] = useState('')
+  const [view, setView] = useState<(typeof VIEWS)[number]>('Prediction')
+  const match = matches?.find((m) => m.home === home && m.away === away && m.state !== 'off')
+  const live = match?.state === 'in' ? match : undefined
+  const done = match?.state === 'post' ? match : undefined
+  const moment = live && [live.minute, live.home_goals, live.away_goals, live.home_reds, live.away_reds].join()
+
+  useEffect(() => { window.scrollTo(0, 0) }, [])
+  useEffect(() => {
+    let on = true
+    predict(league.id, home, away, 2.5, live)
+      .then((r) => { if (on) { setP(r); setProblem('') } })
+      .catch((e: Error) => { if (on) setProblem(e.message) })
+    return () => { on = false }
+  }, [moment])
+
+  const top = (
+    <div className="flex items-center border-b border-line px-2 py-1.5 text-sm">
+      <a href="#/" className="flex items-center gap-1 py-1.5 pr-3 hover:underline"><ChevronLeft size={18} />Matches</a>
+      <a href={`#/tables/${league.id}`} className="ml-auto px-2 py-1.5 text-muted hover:underline">{league.name}</a>
     </div>
   )
+  if (!p) return <div className="panel">{top}<p className="p-4 text-muted">{problem || 'Loading'}</p></div>
+
+  const score = live ?? done
+  const outcomes = [['home_win', name(home)], ['draw', 'Draw'], ['away_win', name(away)]] as const
+  const team = (id: string) => <div className="flex min-w-0 flex-col items-center gap-2.5 text-center"><Disc id={id} size={44} /><span className="font-semibold leading-tight">{name(id)}</span></div>
   return (
-    <article className="mx-auto max-w-2xl">
-      <p className="text-center text-sm text-muted">
-        {p.live ? <span className="font-semibold text-accent">Live, {p.live.minute} min</span>
-          : p.kickoff ? `${day(p.kickoff)}, ${clock(p.kickoff)}` : 'Not a scheduled fixture'}
-      </p>
-      <div className="mt-5 grid grid-cols-[1fr_auto_1fr] items-center gap-3 sm:gap-8">
-        {side('home')}
-        <div className="text-center">
-          <div className="wide whitespace-nowrap text-5xl sm:text-6xl">{p.live ? `${p.live.home_goals}-${p.live.away_goals}` : p.predicted_score}</div>
-          <div className="mt-1 text-sm text-muted">{p.live ? `Predicted final ${p.predicted_score}` : 'Predicted score'}</div>
-        </div>
-        {side('away')}
-      </div>
-
-      <OutcomeBar outcome={p.outcome} home={p.home} away={p.away} className="mt-9 h-2.5" />
-      <div className="mt-2 grid grid-cols-3">
-        {outcomes.map(([k, label], i) => (
-          <div key={k} className={`${i === 1 ? 'text-center' : i === 2 ? 'text-right' : ''} ${k === p.pick ? '' : 'text-muted'}`}>
-            <span className="text-xl font-bold tabular-nums">{pct(p.outcome[k])}</span>
-            <div className="text-sm">{label}</div>
+    <article>
+      <div className="panel">
+        {top}
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-3 py-6 sm:gap-8">
+          {team(home)}
+          <div className="min-w-[5.5rem] text-center">
+            {score ? (
+              <>
+                <div className="text-4xl font-bold">{score.home_goals} - {score.away_goals}</div>
+                <div className={`mt-1 text-sm ${live ? 'font-semibold text-live' : 'text-muted'}`}>{live ? `${live.minute} min` : 'Full time'}</div>
+              </>
+            ) : p.kickoff ? <><div className="text-3xl font-bold">{clock(p.kickoff)}</div><div className="mt-1 text-sm text-muted">{longDay(p.kickoff)}</div></> : <div className="text-lg text-muted">v</div>}
           </div>
-        ))}
+          {team(away)}
+        </div>
+        <div role="tablist" aria-label="Match" className="flex border-t border-line">
+          {VIEWS.map((v) => <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)} className={`flex-1 border-b-[3px] py-2.5 text-sm ${view === v ? 'border-orange font-semibold' : 'border-transparent text-muted hover:text-ink'}`}>{v}</button>)}
+        </div>
       </div>
 
-      <div className="mt-8 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <p className="text-xl font-bold">{pick(p.pick, p.home, p.away)}</p>
-        <p className="text-sm"><Confidence level={p.confidence} /></p>
-      </div>
-      <p className="mt-2 leading-relaxed text-muted">{p.analysis.summary}</p>
-
-      <div className="mt-8">
-        {!p.live && <Fold title="Full preview"><p className="leading-relaxed">{p.analysis.text}</p></Fold>}
-        <Fold title="Goals and other markets">
-          <dl className="grid grid-cols-[1fr_auto] gap-y-2 text-sm">
-            {rows.map(([k, v]) => <div key={k} className="contents"><dt>{k}</dt><dd className="num font-semibold">{pct(v)}</dd></div>)}
-          </dl>
-        </Fold>
-        <Fold title={p.live ? 'Likeliest final scores' : 'Likeliest scores'}>
-          {p.top_scores.map((s) => <div key={s.score} className="flex justify-between py-1 text-sm"><span className="font-semibold tabular-nums">{s.score}</span><span className="num">{s.probability.toFixed(1)}%</span></div>)}
-        </Fold>
-        <Fold title="Form">
-          <div className="grid gap-8 md:grid-cols-2 md:gap-10"><Form team={p.home} f={p.teams.home} /><Form team={p.away} f={p.teams.away} /></div>
-        </Fold>
-        {p.head_to_head.matches > 0 && (
-          <Fold title="Recent meetings">
-            {p.head_to_head.recent.map((m) => (
-              <div key={m.date} className="flex justify-between gap-3 py-1 text-sm">
-                <span>{name(m.home)} <b className="tabular-nums">{m.score}</b> {name(m.away)}</span>
-                <span className="text-muted">{new Date(m.date).toLocaleDateString([], { month: 'short', year: 'numeric' })}</span>
+      {view === 'Prediction' && (
+        <section className="panel mt-2.5 p-4 sm:mt-4">
+          <h2 className="text-lg font-semibold">{pick(p.pick, home, away)}, {p.predicted_score}</h2>
+          <p className="text-sm text-muted">{p.confidence} confidence{live ? ', updated as they play' : ''}</p>
+          <div className="mt-4 space-y-3">
+            {outcomes.map(([s, label]) => (
+              <div key={s} className={p.pick === s ? '' : 'text-muted'}>
+                <div className="flex justify-between"><span>{label}</span><span className="font-semibold">{pct(p.outcome[s])}</span></div>
+                <div className="mt-1 h-1.5 bg-line"><div className={`h-full ${p.pick === s ? 'bg-orange' : 'bg-muted/60'}`} style={{ width: `${p.outcome[s]}%` }} /></div>
               </div>
             ))}
-          </Fold>
-        )}
-        {p.market && (
-          <Fold title="Compare with the bookmaker">
-            <table className="w-full text-sm">
-              <thead><tr><th className="pb-1 text-left">Result</th><th className="num">Us</th><th className="num">{p.market.provider}</th></tr></thead>
-              <tbody>{outcomes.map(([k, label], i) => (
-                <tr key={k}><td className="py-1">{label}</td><td className="num">{pct(p.outcome[k])}</td><td className="num">{pct(p.market!.implied[(['home', 'draw', 'away'] as const)[i]])}</td></tr>
-              ))}</tbody>
-            </table>
-            <p className="mt-3 text-sm text-muted">When they disagree with us, they have usually been closer: they know about injuries and line-ups, and our model doesn't.</p>
-          </Fold>
-        )}
-      </div>
+          </div>
+          <p className="mt-5 border-t border-line pt-4 leading-relaxed">{p.analysis.text}</p>
+          {p.market && <p className="mt-3 text-sm text-muted">The bookmaker says {pct(p.market.implied.home)} {name(home)}, {pct(p.market.implied.draw)} draw, {pct(p.market.implied.away)} {name(away)}.</p>}
+        </section>
+      )}
+      {view === 'Goals' && (
+        <>
+          <Rows title="Goals" rows={[['Over 1.5', pct(p.goals.overs['1.5'])], ['Over 2.5', pct(p.goals.overs['2.5'])], ['Over 3.5', pct(p.goals.overs['3.5'])], ['Both teams score', pct(p.btts.yes)], [`${name(home)} clean sheet`, pct(p.clean_sheet.home)], [`${name(away)} clean sheet`, pct(p.clean_sheet.away)]]} />
+          <Rows title={live ? 'Likely final scores' : 'Likely scores'} rows={p.top_scores.map((s) => [s.score, `${s.probability.toFixed(1)}%`])} />
+        </>
+      )}
+      {view === 'Form' && (
+        <>
+          <Form team={home} f={p.teams.home} /><Form team={away} f={p.teams.away} />
+          {p.head_to_head.matches > 0 && <Rows title="Last meetings" rows={p.head_to_head.recent.map((m) => [`${name(m.home)} v ${name(m.away)}, ${new Date(m.date).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}`, m.score])} />}
+        </>
+      )}
     </article>
   )
 }

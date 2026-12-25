@@ -95,5 +95,26 @@ export function useApi<T>(path: string, everyMs = 0) {
 }
 
 export const pct = (n: number) => `${Math.round(n)}%`
-export const day = (iso: string) => new Date(iso).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })
-export const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+export const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+export const longDay = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
+export const shortDay = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+/** Local calendar day, e.g. 2026-12-26 */
+export const dayKey = (d: string | Date) => new Date(d).toLocaleDateString('en-CA')
+export const matchLink = (league: string, home: string, away: string) => `#/match/${league}/${encodeURIComponent(home)}/${encodeURIComponent(away)}`
+
+/** The same path for every league. Leagues appear as they arrive; one that fails keeps its last answer. */
+export function useLeagues<T>(ids: string[], page: string, everyMs = 0) {
+  const [data, setData] = useState<Record<string, T>>({})
+  const [error, setError] = useState('')
+  const key = ids.join()
+  useEffect(() => {
+    let on = true
+    const load = () => ids.forEach((id) => get<T>(`/${id}/${page}`)
+      .then((d) => { if (on) { setData((s) => ({ ...s, [id]: d })); setError('') } })
+      .catch((e: Error) => { if (on) setError(e.message) }))
+    load()
+    const t = everyMs ? setInterval(load, everyMs) : 0
+    return () => { on = false; clearInterval(t) }
+  }, [key, page, everyMs])
+  return { data, error }
+}
