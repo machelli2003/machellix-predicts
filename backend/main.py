@@ -21,12 +21,14 @@ import live
 from config import ADMIN_KEY, BASE, CORS_ORIGINS, DEFAULT_LEAGUE, HOST, LEAGUES, PORT, SYNC_HOURS
 from model import load_model
 from picks import Picks
+from slips import Slips, legs_for
 from teams import TEAMS
 
 
 class State:
     model = None
     picks = None
+    slips = None
     synced_at = None
 
 
@@ -62,7 +64,19 @@ def update_league_picks(league: str):
     df = state.model.df[league].tail(60)
     results = [{"home": r.home, "away": r.away, "home_goals": r.hg, "away_goals": r.ag,
                 "kickoff": f"{r.date.date()}T15:00:00+00:00"} for r in df.itertuples()]
-    state.picks.settle(league, [m for m in found if m["state"] == "post"] + results)
+    finished, off = [m for m in found if m["state"] == "post"] + results, [m for m in found if m["state"] == "off"]
+    state.picks.settle(league, finished, off)
+    state.slips.settle(league, finished, off)
+
+
+def make_slips():
+    """Three 5-odds slips for the next day with matches. Does nothing if that day already has them."""
+    legs = []
+    for league in state.model.df:
+        for m in live.matches(league, known(league)):
+            if m["state"] == "pre":
+                legs += legs_for(m, league, lambda line: state.model.predict(league, m["home"], m["away"], line))
+    state.slips.make(legs)
 
 
 def picks_window(m) -> bool:
@@ -77,6 +91,7 @@ def worker():
                 next_sync = time.time() + SYNC_HOURS * 3600
                 sync_and_refit()
             update_picks()
+            make_slips()
         except Exception as exc:
             print(f"[worker] {type(exc).__name__}: {exc}")
         time.sleep(600)
@@ -85,6 +100,7 @@ def worker():
 @asynccontextmanager
 async def lifespan(_):
     state.model, state.picks = load_model(), Picks()
+    state.slips = Slips(state.picks)
     threading.Thread(target=worker, daemon=True).start()
     yield
 
@@ -214,6 +230,14 @@ def leagues():
     return [{"id": k, **{f: LEAGUES[k][f] for f in ("name", "country", "teams", "top", "releg")},
              "clubs": {t: {"name": TEAMS[t][0], "colours": TEAMS[t][1:]} for t in known(k) if t in TEAMS}}
             for k in state.model.df]
+
+
+@app.get("/api/slips")
+def get_slips():
+    """The daily 5-odds slips, newest first. Made on the spot if the server has only just woken up."""
+    if not state.slips.ready():
+        make_slips()
+    return state.slips.summary()
 
 
 @app.get("/api/{league}/table")

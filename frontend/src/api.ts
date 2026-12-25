@@ -37,14 +37,24 @@ export interface Score {
   calibration: { band: string; matches: number; predicted: number; actual: number }[]
   market: null | { matches: number; model_log_loss: number; bookmaker_log_loss: number; bookmaker_accuracy: number; value_bets: number; value_bet_roi: number | null }
 }
+/** A match that was called off has void instead of a score. */
+export interface Result { score?: string; correct?: boolean; void?: boolean }
 export interface SavedPick {
-  _id: string; home: string; away: string; kickoff: string; pick: Side; outcome: Outcome; predicted_score: string
-  result: null | { score: string; correct: boolean }
+  _id: string; home: string; away: string; kickoff: string; made_at: string; pick: Side; outcome: Outcome; predicted_score: string
+  result: null | Result
 }
 export interface TrackRecord {
-  live: { settled: number; pending: number; outcome_accuracy: number | null; over_2_5_accuracy: number | null; btts_accuracy: number | null; exact_scores: number; recent: SavedPick[] }
+  live: { settled: number; pending: number; void: number; outcome_accuracy: number | null; over_2_5_accuracy: number | null; btts_accuracy: number | null; exact_scores: number; recent: SavedPick[] }
   backtest: Score; all_leagues: Score
 }
+
+export interface SlipLeg {
+  league: string; id: string; home: string; away: string; kickoff: string
+  market: 'home_win' | 'away_win' | 'over' | 'under'; line: number | null; odds: number; ours: number; theirs: number
+  result: null | Result
+}
+export interface Slip { state: 'open' | 'won' | 'lost' | 'void'; odds: number; legs: SlipLeg[] }
+export interface SlipReport { won: number; settled: number; days: { day: string; made_at: string; slips: Slip[] }[] }
 
 // On Vercel, VITE_API_URL is the Render address. It works with or without /api on the end.
 const BASE = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '').replace(/\/api$/, '') + '/api'

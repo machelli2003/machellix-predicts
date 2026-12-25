@@ -50,6 +50,20 @@ def _decimal(american):
     return None if v == 0 else round(1 + (v / 100 if v > 0 else 100 / -v), 2)
 
 
+def _goals(o):
+    """Over/under prices. Only half lines (2.5, 3.5): whole ones can refund, so they don't fit a slip."""
+    total = o.get("total") or {}
+    for when in ("close", "open"):
+        over, under = ((total.get(k) or {}).get(when) or {} for k in ("over", "under"))
+        line, other = (re.sub("[^0-9.]", "", str(q.get("line", ""))) for q in (over, under))
+        price = {"over": _decimal(over.get("odds")), "under": _decimal(under.get("odds"))}
+        if line == other and re.fullmatch(r"[0-6]\.5", line) and all(price.values()):
+            sure = sum(1 / v for v in price.values())
+            return {"line": float(line), "decimal": price,
+                    "implied": {k: round(100 / v / sure, 1) for k, v in price.items()}}
+    return None
+
+
 def _odds(comp):
     for o in comp.get("odds") or []:
         line, price = (o or {}).get("moneyline") or {}, {}
@@ -59,7 +73,7 @@ def _odds(comp):
         if all(price.values()):
             total = sum(1 / v for v in price.values())
             return {"provider": (o.get("provider") or {}).get("displayName", "Bookmaker"), "decimal": price,
-                    "implied": {k: round(100 / v / total, 1) for k, v in price.items()}}
+                    "implied": {k: round(100 / v / total, 1) for k, v in price.items()}, "goals": _goals(o)}
     return None
 
 

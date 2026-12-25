@@ -12,6 +12,7 @@ import main
 from config import team_name
 from model import load_model
 from picks import Picks, _escaped
+from slips import HIGH, LOW, Slips, build, legs_for, status
 
 
 @pytest.fixture(scope="module")
@@ -32,7 +33,8 @@ def event(state="pre", completed=False, home="Hull City", away="Liverpool", hg=0
         "competitors": [team("10", home, "home", hg), team("20", away, "away", ag)], "details": list(details),
         "status": {"displayClock": clock, "type": {"state": state, "completed": completed, "shortDetail": ""}},
         "odds": [{"provider": {"displayName": "DraftKings"}, "moneyline": {
-            "home": {"close": {"odds": "+350"}}, "draw": {"close": {"odds": "+280"}}, "away": {"close": {"odds": "-140"}}}}]}]}
+            "home": {"close": {"odds": "+350"}}, "draw": {"close": {"odds": "+280"}}, "away": {"close": {"odds": "-140"}}},
+            "total": {"over": {"close": {"line": "o2.5", "odds": "-120"}}, "under": {"close": {"line": "u2.5", "odds": "+100"}}}}]}]}
 
 
 def test_sync_keeps_the_season_and_both_years_fixtures():
@@ -119,10 +121,11 @@ def test_picks_lock_and_settle(tmp_path, model):
 
 def test_api(model, tmp_path, monkeypatch):
     main.state.model, main.state.picks = model, Picks(uri="", path=tmp_path / "p.json")
+    main.state.slips = Slips(main.state.picks)
     monkeypatch.setattr(live, "matches", lambda league, known=(): [live.parse_event(event(), league, known)])
     monkeypatch.setattr(live, "standings", lambda league, known=(): [])
     c = TestClient(main.app)                                        # no "with": background worker stays off
-    for path in ("health", "leagues", "epl/table", "epl/matches", "epl/season", "epl/record"):
+    for path in ("health", "leagues", "epl/table", "epl/matches", "epl/season", "epl/record", "slips"):
         assert c.get(f"/api/{path}").status_code == 200, path
     body = {"home": "Hull", "away": "Liverpool"}
     r = c.post("/api/predict", json=body).json()
@@ -230,3 +233,78 @@ def test_predicted_scores_are_not_all_the_same(model):
     teams = model.teams("epl")
     totals = [sum(map(int, model.predict("epl", h, a)["predicted_score"].split("-"))) for h in teams[:10] for a in teams[10:]]
     assert len(set(totals)) >= 4 and max(totals.count(t) for t in set(totals)) < 0.7 * len(totals)
+
+
+def leg(n, day=1, odds=1.75, ours=57, theirs=55, market="home_win", line=None):
+    when = datetime.now(timezone.utc) + timedelta(days=day)
+    return {"league": "epl", "id": str(n), "home": f"H{n}", "away": f"A{n}", "kickoff": when.strftime("%Y-%m-%dT12:00Z"),
+            "market": market, "line": line, "odds": odds, "ours": ours, "theirs": theirs, "result": None}
+
+
+def ended(x, hg=1, ag=0):
+    return {"home": x["home"], "away": x["away"], "kickoff": x["kickoff"], "home_goals": hg, "away_goals": ag}
+
+
+def test_postponed_pick_is_void_until_it_is_played(tmp_path, model):
+    picks = Picks(uri="", path=tmp_path / "p.json")
+    picks.record("epl", [(live.parse_event(event(), "epl"), model.predict("epl", "Hull", "Liverpool"))])
+    off = live.parse_event(event("post", completed=False), "epl")
+    assert picks.settle("epl", [], [off]) == 1 and picks.settle("epl", [], [off]) == 0
+    s = picks.summary("epl")
+    assert (s["settled"], s["pending"], s["void"], s["outcome_accuracy"]) == (0, 0, 1, None)
+    picks.settle("epl", [live.parse_event(event("post", True, ag=1, hours=30), "epl")])
+    s = picks.summary("epl")
+    assert (s["settled"], s["void"], s["outcome_accuracy"]) == (1, 0, 100.0)
+
+
+def test_goal_prices_need_a_half_line():
+    m = live.parse_event(event(), "epl")
+    assert m["odds"]["goals"]["line"] == 2.5 and m["odds"]["goals"]["decimal"] == {"over": 1.83, "under": 2.0}
+    whole = {"total": {k: {"close": {"line": f"{k[0]}3", "odds": "-110"}} for k in ("over", "under")}}
+    assert live._goals(whole) is None and live._goals({}) is None
+
+
+def test_legs_put_our_chance_next_to_the_bookmakers(model):
+    m = live.parse_event(event(), "epl")
+    legs = {x["market"]: x for x in legs_for(m, "epl", lambda line: model.predict("epl", "Hull", "Liverpool", line))}
+    assert set(legs) == {"away_win", "over", "under"}               # 4.50 on Hull is too long for a slip
+    assert legs["away_win"]["odds"] == 1.71 and legs["over"]["line"] == 2.5
+    assert legs_for({**m, "odds": None}, "epl", None) == []
+
+
+def test_three_slips_of_about_five_with_no_match_twice():
+    day, slips = build([x for n in range(9) for x in (leg(n), leg(n, market="over", line=2.5, odds=1.8))])
+    ids = [x["id"] for s in slips for x in s]
+    assert len(slips) == 3 and len(ids) == len(set(ids)) and day == leg(1)["kickoff"][:10]
+    for s in slips:
+        assert LOW <= status(s)["odds"] <= HIGH and len(s) <= 5
+
+
+def test_quiet_day_borrows_from_the_next_days():
+    legs = [leg(1), *(leg(n, day=3) for n in range(2, 5)), *(leg(n, day=4) for n in range(5, 12))]
+    day, slips = build(legs)
+    assert day == leg(1)["kickoff"][:10] and len(slips) == 3
+    assert build(legs[:2]) is None                                  # nothing half-finished gets published
+
+
+def test_picks_both_sides_like_come_first():
+    likely, long = [leg(n) for n in range(9)], [leg(n, odds=2.4, ours=60, theirs=40) for n in range(20, 26)]
+    assert all(int(x["id"]) < 9 for s in build(likely + long)[1] for x in s)
+
+
+def test_slips_never_change_and_settle(tmp_path):
+    picks = Picks(uri="", path=tmp_path / "p.json")
+    slips, legs = Slips(picks), [leg(n) for n in range(9)]
+    assert slips.make(legs) and not slips.make([{**x, "odds": 1.8} for x in legs])
+    one, two, three = next(iter(slips.items.values()))["slips"]
+    assert {x["odds"] for s in (one, two, three) for x in s} == {1.75} and slips.ready()
+    slips.settle("epl", [ended(x) for x in one[1:] + three] + [ended(two[0], 0, 0)], [one[0]])
+    again = Slips(picks).summary()
+    assert [s["state"] for s in again["days"][0]["slips"]] == ["won", "lost", "won"]
+    assert again["days"][0]["slips"][0]["odds"] == 3.06             # the void pick drops out of the price
+    assert (again["won"], again["settled"]) == (2, 3)
+
+
+def test_slip_never_uses_a_match_that_has_started(tmp_path):
+    slips = Slips(Picks(uri="", path=tmp_path / "p.json"))
+    assert not slips.make([leg(n, day=-1) for n in range(9)]) and not slips.items

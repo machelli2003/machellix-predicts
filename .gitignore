@@ -6,6 +6,7 @@ node_modules/
 frontend/dist/
 backend/cache/
 backend/data/picks.json
+backend/data/slips.json
 backend/data/feedback.json
 backend/data/*.tmp
 _old/

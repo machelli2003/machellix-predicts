@@ -11,11 +11,11 @@ export function Matches({ leagues, date, onDate }: { leagues: League[]; date: st
   const { name } = useClubs()
   const strip = useRef<HTMLDivElement>(null)
 
-  const every = Object.values(data).flat().filter((m) => m.state !== 'off')
+  const every = Object.values(data).flat()
   const today = dayKey(new Date())
   const dates = [...new Set([today, ...every.map((m) => dayKey(m.kickoff))])].sort()
   const loaded = Object.keys(data).length === ids.length
-  const next = every.some((m) => m.state === 'in' || dayKey(m.kickoff) === today) ? today : dates.find((d) => d > today) ?? today
+  const next = every.some((m) => m.state === 'in' || (m.state !== 'off' && dayKey(m.kickoff) === today)) ? today : dates.find((d) => d > today) ?? today
   const shown = date || (loaded || error ? next : '')
   const label = (d: string) => (d === today ? 'Today' : shortDay(`${d}T12:00`))
 
@@ -28,7 +28,7 @@ export function Matches({ leagues, date, onDate }: { leagues: League[]; date: st
   useEffect(() => { if (loaded && scroll) { window.scrollTo(0, scroll); scroll = 0 } }, [loaded])
 
   const row = (l: League, m: Match) => {
-    const live = m.state === 'in', done = m.state === 'post', p = m.prediction
+    const live = m.state === 'in', off = m.state === 'off', done = m.state === 'post', p = m.prediction
     const saved = done ? records[l.id]?.live.recent.find((x) => x._id === `${l.id}-${m.id}`) : undefined
     const pick = p?.pick ?? saved?.pick
     const side = (id: string, mine: boolean, goals: number) => (
@@ -41,7 +41,7 @@ export function Matches({ leagues, date, onDate }: { leagues: League[]; date: st
     return (
       <a key={m.id} href={matchLink(l.id, m.home, m.away)} onClick={() => { scroll = window.scrollY }}
         className="grid grid-cols-[2.7rem_1fr_4.2rem] items-center gap-2 border-b border-line px-4 py-2.5 last:border-0 hover:bg-hover sm:grid-cols-[3.5rem_1fr_5.5rem]">
-        <span className={`text-sm ${live ? 'font-semibold text-live' : 'text-muted'}`}>{live ? `${m.minute}'` : done ? 'FT' : clock(m.kickoff)}</span>
+        <span className={`text-sm ${live ? 'font-semibold text-live' : 'text-muted'}`}>{live ? `${m.minute}'` : done ? 'FT' : off ? 'Off' : clock(m.kickoff)}</span>
         <span className="min-w-0 space-y-1.5">{side(m.home, pick === 'home_win', m.home_goals)}{side(m.away, pick === 'away_win', m.away_goals)}</span>
         <span className="border-l border-line pl-3 text-center leading-snug">
           {p && <><span className="block font-semibold">{p.predicted_score}</span><span className="block text-sm text-muted">{pct(p.outcome[p.pick])}</span></>}
@@ -51,7 +51,7 @@ export function Matches({ leagues, date, onDate }: { leagues: League[]; date: st
     )
   }
 
-  const sections = leagues.map((l) => ({ l, rows: (data[l.id] ?? []).filter((m) => m.state !== 'off' && dayKey(m.kickoff) === shown) })).filter((s) => s.rows.length)
+  const sections = leagues.map((l) => ({ l, rows: (data[l.id] ?? []).filter((m) => dayKey(m.kickoff) === shown) })).filter((s) => s.rows.length)
   return (
     <>
       <div ref={strip} className="panel relative flex overflow-x-auto border-b border-line [scrollbar-width:none] sm:mb-4 sm:border-0">

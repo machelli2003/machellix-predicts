@@ -35,6 +35,7 @@ The first start downloads the latest results and trains the model, so give it a 
       live.py        ESPN scores, fixtures, tables and odds
       web.py         shared downloader with retries
       picks.py       saved predictions and how they turned out
+      slips.py       three 5-odds slips a day
       config.py      settings and leagues
       teams.py       team names and shirt colours
       test_app.py    tests
